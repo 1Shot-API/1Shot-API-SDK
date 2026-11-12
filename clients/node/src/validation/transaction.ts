@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { chainIdSchema, chainTechnologySchema } from "./common.js";
+import { solanaTransactionReceiptSchema } from "./solana.js";
+
 // Validation for log description
 export const logDescriptionSchema = z
   .object({
@@ -35,7 +38,7 @@ export const transactionSchema = z
     contractMethodIds: z
       .array(z.uuid())
       .describe(
-        "ID of the Contract Method being executed. Links to the Contract Method definition that was executed"
+        "The IDs of what was executed: Contract Method IDs on EVM chains, or the Solana Instruction or Solana Mint ID on Solana chains. Empty for native token transfers"
       ),
     apiCredentialId: z
       .uuid()
@@ -60,11 +63,13 @@ export const transactionSchema = z
       .string()
       .nullable()
       .describe(
-        "Hash of the transaction on the blockchain, if available. The actual blockchain transaction hash. Only available after status is Submitted"
+        "Hash of the transaction on the blockchain, if available. Only available after status is Submitted. On Solana chains this is the transaction signature"
       ),
     contractAddress: z
       .string()
-      .describe("The address of the smart contract that was called in this transaction"),
+      .describe(
+        "The address of the smart contract that was called in this transaction. The program or mint address on Solana chains"
+      ),
     name: z
       .string()
       .describe(
@@ -72,14 +77,12 @@ export const transactionSchema = z
       ),
     functionName: z
       .string()
-      .describe("Name of the function being called. Included for convenience and display purposes"),
-    chainId: z
-      .number()
-      .int()
-      .positive()
       .describe(
-        "ID of the blockchain network where the transaction is executed. Determines which blockchain the transaction was sent to"
+        "Name of the function being called. For a Solana Instruction this is its instructionName, and for a Solana Mint it is the operation, such as Transfer"
       ),
+    chainId: chainIdSchema.describe(
+      "ID of the blockchain network where the transaction is executed. Negative for Solana chains"
+    ),
     memo: z
       .string()
       .nullable()
@@ -97,20 +100,52 @@ export const transactionSchema = z
       .string()
       .nullable()
       .describe("The reason the transaction failed. This is only set if the transaction failed"),
-    from: z.string().describe("The address of the account that sent the transaction"),
-    to: z.string().nullable().describe("The address of the account that received the transaction"),
-    gasPrice: z.string().nullable().describe("The gas price of the transaction"),
-    gasLimit: z.string().nullable().describe("The gas limit of the transaction"),
-    maxFeePerGas: z.string().nullable().describe("The max fee per gas of the transaction"),
+    from: z
+      .string()
+      .describe(
+        "The address of the account that sent the transaction. A base58 address on Solana chains"
+      ),
+    to: z
+      .string()
+      .nullable()
+      .describe(
+        "The address of the account that received the transaction. A base58 address on Solana chains"
+      ),
+    gasPrice: z
+      .string()
+      .nullable()
+      .describe("The gas price of the transaction. Null on Solana chains"),
+    gasLimit: z
+      .string()
+      .nullable()
+      .describe("The gas limit of the transaction. Null on Solana chains"),
+    maxFeePerGas: z
+      .string()
+      .nullable()
+      .describe("The max fee per gas of the transaction. Null on Solana chains"),
     maxPriorityFeePerGas: z
       .string()
       .nullable()
-      .describe("The max priority fee per gas of the transaction"),
-    gasUsed: z.string().nullable().describe("The gas used by the transaction"),
+      .describe("The max priority fee per gas of the transaction. Null on Solana chains"),
+    gasUsed: z
+      .string()
+      .nullable()
+      .describe("The gas used by the transaction. Null on Solana chains"),
     logs: z
       .array(logDescriptionSchema)
       .nullable()
-      .describe("The logs, if any, emitted by the transaction"),
+      .describe("The logs, if any, emitted by the transaction. Empty on Solana chains"),
+    chainTechnology: chainTechnologySchema
+      .default(0)
+      .describe(
+        "The technology of the chain, either EVM (0) or Solana (1). Defaults to 0 for servers that predate Solana"
+      ),
+    solana: solanaTransactionReceiptSchema
+      .nullable()
+      .default(null)
+      .describe(
+        "The Solana receipt, set once a Solana transaction is confirmed (signature, slot, fee in lamports, program logs). Always null on EVM chains"
+      ),
     updated: z
       .number()
       .describe("Unix timestamp of the last update to this execution. Used for tracking changes"),
@@ -184,10 +219,7 @@ export const listTransactionsSchema = z
       .optional()
       .nullable()
       .describe("Page number to retrieve (1-indexed). Optional parameter for pagination control"),
-    chainId: z
-      .number()
-      .int()
-      .positive()
+    chainId: chainIdSchema
       .optional()
       .nullable()
       .describe(
@@ -210,7 +242,7 @@ export const listTransactionsSchema = z
       .optional()
       .nullable()
       .describe(
-        "Filter executions by contract method ID. Optional parameter to get executions of a specific contract method"
+        "Filter executions by contract method ID, or by Solana Instruction or Solana Mint ID on Solana chains"
       ),
     apiCredentialId: z
       .uuid()

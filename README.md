@@ -49,31 +49,14 @@ The Go client's versioning is managed through Git tags that are specific to the 
 - Node.js (for TypeScript/JavaScript client)
 - Python 3.8+ (for Python client)
 - Go 1.21+ (for Go client)
-- Docker (for generating clients from OpenAPI spec)
 
-### Generating Clients
+### Maintaining the Clients
 
-The clients are generated from the OpenAPI specification using the OpenAPI Generator.
+`m2mGatewaySpec.yaml` is a copy of the authoritative spec in the 1Shot API monorepo (`packages/m2mGateway/m2mGatewaySpec.yaml`). Copy it over when the API changes, then update the clients by hand:
 
-```bash
-# Generate TypeScript client
-docker run -v $(pwd):/local openapitools/openapi-generator-cli generate \
-    -i /local/m2mGatewaySpec.yaml \
-    -g nodejs-typescript \
-    -o /local/clients/node
-
-# Generate Python client
-docker run -v $(pwd):/local openapitools/openapi-generator-cli generate \
-    -i /local/m2mGatewaySpec.yaml \
-    -g python \
-    -o /local/clients/python
-
-# Generate Go client
-docker run -v $(pwd):/local swaggerapi/swagger-codegen-cli-v3 generate \
-    -i /local/m2mGatewaySpec.yaml \
-    -l go \
-    -o /local/clients/go/gen
-```
+- **Node** (`clients/node`) and **Python** (`clients/python`) are hand-written from the spec: Zod schemas, types and categories in Node (see `clients/node/AGENTS.md`), pydantic models and categories in Python. Do not run a code generator into these directories; it would overwrite them.
+- **Go** (`clients/go`) is a hand-written wrapper over `clients/go/gen`, which was originally produced by swagger-codegen v3. Raw swagger-codegen output no longer compiles against this spec (enum constants such as `EChain` would start with digits or collide), so `gen/` is now edited by hand. Keep `gen/model_e_chain.go` in sync with the spec's `EChain` enum (negative Solana ids are `ChainNeg1` / `ChainNeg2`).
+- **PHP** and **C#** are placeholders.
 
 ### Validating the OpenAPI Spec
 
@@ -84,24 +67,3 @@ npx @redocly/cli lint m2mGatewaySpec.yaml
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Validation
-
-You can validate the openAPI spec like this:
-
-```bash
-npx @redocly/cli lint m2mGatewaySpec.yaml
-```
-
-## Python
-
-```sh
-sudo docker run -v /home/todd/code/1shot-clients/:/local openapitools/openapi-generator-cli generate -i /local/m2mGatewaySpec.yaml -g python -o /local/clients/python
-```
-
-## Node
-
-
-```sh
-sudo docker run -v /home/todd/code/1shot-clients/:/local openapitools/openapi-generator-cli generate -i /local/m2mGatewaySpec.yaml -g nodejs-typescript -o /local/clients/node
-```

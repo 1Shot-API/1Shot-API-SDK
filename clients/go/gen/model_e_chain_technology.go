@@ -9,10 +9,11 @@
  */
 package swagger
 
-// EChainTechnology : The technology of the chain. 1Shot currently only supports EVM (0) chains
+// EChainTechnology : The technology of the chain, either EVM (0) or Solana (1)
 type EChainTechnology int32
 
 // List of EChainTechnology
 const (
-	EVM EChainTechnology = 0
+	EVM    EChainTechnology = 0
+	SOLANA EChainTechnology = 1
 )

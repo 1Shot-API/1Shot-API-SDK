@@ -1,20 +1,22 @@
 import { z } from "zod";
 
+import { chainIdSchema, chainTechnologySchema } from "./common.js";
+
 // Validation for account balance details
 export const accountBalanceDetailsSchema = z
   .object({
-    type: z
-      .number()
-      .int()
-      .refine((val) => val === 0, {
-        message: "Type must be 0 (EVM)",
-      })
-      .describe("The technology of the chain. 1Shot currently only supports EVM (0) chains"),
+    type: chainTechnologySchema,
     ticker: z.string().describe("Symbol of the token"),
-    chainId: z.number().int().positive().describe("ID of the blockchain network"),
+    chainId: chainIdSchema.describe("ID of the blockchain network"),
     tokenAddress: z.string().describe("Address of the token contract (empty for native currency)"),
-    accountAddress: z.string().describe("Address of the wallet account"),
-    balance: z.string().describe("Current balance of the token in the wallet"),
+    accountAddress: z
+      .string()
+      .describe("Address of the wallet account. A base58 address on Solana chains"),
+    balance: z
+      .string()
+      .describe(
+        "Current balance of the token in the wallet, in base units (wei on EVM chains, lamports for SOL)"
+      ),
     decimals: z.number().int().nonnegative().describe("Number of decimal places for the token"),
   })
   .describe("Details about a token balance in a wallet");
@@ -23,14 +25,12 @@ export const accountBalanceDetailsSchema = z
 export const walletSchema = z
   .object({
     id: z.uuid().describe("Internal ID of the wallet"),
-    accountAddress: z.string().describe("Blockchain address of the wallet"),
+    accountAddress: z
+      .string()
+      .describe("Blockchain address of the wallet. A base58 address on Solana chains"),
     businessId: z.uuid().nullable().describe("ID of the business that owns this wallet, if any"),
     userId: z.string().uuid().nullable().describe("ID of the user who owns this wallet, if any"),
-    chainId: z
-      .number()
-      .int()
-      .positive()
-      .describe("ID of the blockchain network where this wallet exists"),
+    chainId: chainIdSchema.describe("ID of the blockchain network where this wallet exists"),
     name: z.string().describe("Name of the wallet"),
     description: z.string().describe("Description of the wallet"),
     isAdmin: z.boolean().describe("Whether this is an admin wallet with special privileges"),
@@ -71,11 +71,9 @@ export const walletUpdateSchema = z
 // Validation for wallet creation parameters
 export const walletCreateSchema = z
   .object({
-    chainId: z
-      .number()
-      .int()
-      .positive()
-      .describe("ID of the blockchain network where the wallet will be created"),
+    chainId: chainIdSchema.describe(
+      "ID of the blockchain network where the wallet will be created. Use -1 or -2 for a Solana wallet"
+    ),
     name: z.string().describe("Name for the new wallet"),
     description: z.string().optional().nullable().describe("Description for the new wallet"),
   })
@@ -85,10 +83,7 @@ export const walletCreateSchema = z
 export const listWalletsSchema = z
   .object({
     businessId: z.uuid().describe("ID of the business to list wallets for"),
-    chainId: z
-      .number()
-      .int()
-      .positive()
+    chainId: chainIdSchema
       .optional()
       .nullable()
       .describe("Filter wallets by blockchain network ID"),
@@ -108,11 +103,9 @@ export const listWalletsSchema = z
 export const createWalletSchema = z
   .object({
     businessId: z.uuid().describe("ID of the business to create the wallet for"),
-    chainId: z
-      .number()
-      .int()
-      .positive()
-      .describe("ID of the blockchain network where the wallet will be created"),
+    chainId: chainIdSchema.describe(
+      "ID of the blockchain network where the wallet will be created. Use -1 or -2 for a Solana wallet"
+    ),
     name: z.string().describe("Name for the new wallet"),
     description: z.string().optional().nullable().describe("Description for the new wallet"),
   })
@@ -150,13 +143,17 @@ export const deleteWalletSchema = z
 export const transferWalletSchema = z
   .object({
     walletId: z.uuid().describe("ID of the wallet to transfer funds from"),
-    destinationAccountAddress: z.string().describe("The destination address to transfer funds to"),
+    destinationAccountAddress: z
+      .string()
+      .describe(
+        "The destination address to transfer funds to. A base58 address when the wallet is on a Solana chain"
+      ),
     transferAmount: z
       .string()
       .optional()
       .nullable()
       .describe(
-        "The amount of native token to transfer. If omitted, 1Shot API will calculate the maximum amount that can be transferred, getting as close to zeroing out the wallet as possible"
+        "The amount of native token to transfer, in base units (wei on EVM chains, lamports on Solana chains). If omitted, 1Shot API will calculate the maximum amount that can be transferred, getting as close to zeroing out the wallet as possible"
       ),
     memo: z.string().optional().describe("An optional memo for the transfer"),
   })

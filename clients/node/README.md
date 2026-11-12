@@ -17,12 +17,13 @@ This README is structured as a **second source of documentation** for how 1Shot 
 5. [Executing Transactions](#3-executing-transactions)
 6. [Chains](#4-chains)
 7. [Webhooks](#5-webhooks)
-8. [Webhook verification](#webhook-verification)
-9. [Error handling](#error-handling)
-10. [Type safety](#type-safety)
-11. [Publishing](#publishing)
-12. [Contributing](#contributing)
-13. [License](#license)
+8. [Solana](#6-solana)
+9. [Webhook verification](#webhook-verification)
+10. [Error handling](#error-handling)
+11. [Type safety](#type-safety)
+12. [Publishing](#publishing)
+13. [Contributing](#contributing)
+14. [License](#license)
 
 ---
 
@@ -476,7 +477,7 @@ const transaction = await client.contractMethods.executeBatchAsDelegator({
 
 ### 4.1 List chains (`list`)
 
-Returns a paginated list of supported chains. Each item includes `name`, `chainId`, `averageBlockMiningTime`, `nativeCurrency` (`name`, `symbol`, `decimals`), and `type` (`Mainnet`, `Testnet`, or `Hardhat`).
+Returns a paginated list of supported chains. Each item includes `name`, `chainId`, `chainTechnology` (`0` EVM, `1` Solana), `averageBlockMiningTime`, `nativeCurrency` (`name`, `symbol`, `decimals`), and `type` (`Mainnet`, `Testnet`, or `Hardhat`). Solana chains have negative ids: `-1` for mainnet and `-2` for devnet (see [Solana](#6-solana)).
 
 ```typescript
 const { response, page, pageSize, totalResults } = await client.chains.list({
@@ -488,7 +489,7 @@ const { response, page, pageSize, totalResults } = await client.chains.list({
 
 ### 4.2 Gas fees (`getFees`)
 
-Returns current gas pricing for a chain. Every response includes **`effectiveGasPrice`** (wei string) and **`pricingModel`** (`"legacy"` or `"erc1559"`). You also get chain-specific fields: for **EIP-1559**, typically `maxFeePerGas`, `maxPriorityFeePerGas`, and `nextBaseFeePerGas`, with optional `history` when requested; for **legacy** chains you may get `gasPrice` instead.
+Returns current gas pricing for an EVM chain. Every response includes **`effectiveGasPrice`** (wei string) and **`pricingModel`** (`"legacy"` or `"erc1559"`). You also get chain-specific fields: for **EIP-1559**, typically `maxFeePerGas`, `maxPriorityFeePerGas`, and `nextBaseFeePerGas`, with optional `history` when requested; for **legacy** chains you may get `gasPrice` instead.
 
 ```typescript
 const fees = await client.chains.getFees(8453, {
@@ -504,7 +505,7 @@ const fees = await client.chains.getFees(8453, {
 
 ### 4.3 Contract bytecode (`getCode`)
 
-Returns whether the address has contract bytecode on the chain (`eth_getCode`) and, when the bytecode matches the EIP-7702 delegation designator (`0xef0100` + 20-byte implementation address), the **delegated implementation** contract address. This counts against the same monthly read quota as reading a contract method.
+Returns whether the address has contract bytecode on an EVM chain (`eth_getCode`) and, when the bytecode matches the EIP-7702 delegation designator (`0xef0100` + 20-byte implementation address), the **delegated implementation** contract address. This counts against the same monthly read quota as reading a contract method.
 
 ```typescript
 const codeInfo = await client.chains.getCode(
@@ -663,6 +664,124 @@ const { response, page, pageSize, totalResults } =
   });
 // response[].httpResponse, response[].clientResponse, response[].timestamp
 ```
+
+## 6. Solana
+
+1Shot API runs Solana (mainnet as chain `-1`, devnet as `-2`) alongside EVM chains. Solana uses its own definitions instead of Contract Methods: **programs** (`client.solanaPrograms`), the **instructions** you call on them (`client.solanaInstructions`, the Solana equivalent of Contract Methods), and SPL Token / Token-2022 **mints** (`client.solanaMints`). Wallets, executions (`client.transactions`) and webhooks are shared with EVM.
+
+Solana conventions:
+
+- Addresses, program ids, mints and signatures are **base58** strings.
+- SOL amounts are **lamports** (1 SOL = 1,000,000,000 lamports) and token amounts are the mint's **base units**, both as decimal strings.
+- `chainTechnology` is `1` on Solana chains and transactions, `0` on EVM.
+
+### 6.1 Wallets and SOL transfers
+
+```typescript
+const wallet = await client.wallets.create(businessId, {
+  chainId: -2, // Solana devnet
+  name: "Solana treasury",
+});
+// wallet.accountAddress is base58
+
+const tx = await client.wallets.transfer(wallet.id, {
+  destinationAccountAddress: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+  transferAmount: "1000000", // lamports (0.001 SOL); omit to send everything above the rent reserve
+});
+```
+
+### 6.2 Programs from an Anchor IDL
+
+Import a program from its Anchor IDL (0.30 or later) to get one instruction per IDL instruction, with account templates filled in. Omit `idl` and pass `programAddress` to fetch the program's on-chain IDL instead.
+
+```typescript
+const { program, instructions, warnings } = await client.solanaPrograms.importIdl(businessId, {
+  chainId: -2,
+  walletId: wallet.id, // default wallet of every imported instruction
+  idl, // the parsed IDL JSON
+});
+
+// The IDL is only returned by get, not by list
+const full = await client.solanaPrograms.get(program.id);
+```
+
+For programs without an IDL, register the program and describe each instruction yourself:
+
+```typescript
+const system = await client.solanaPrograms.create(businessId, {
+  chainId: -2,
+  programAddress: "11111111111111111111111111111111",
+  name: "System program",
+});
+
+const transferSol = await client.solanaPrograms.addInstruction(system.id, {
+  walletId: wallet.id,
+  name: "Transfer SOL",
+  instructionName: "transfer",
+  accounts: [
+    { name: "funder", isSigner: true, isWritable: true, source: { kind: "FeePayer" } },
+    { name: "recipient", isSigner: false, isWritable: true, source: { kind: "Param", paramName: "recipient" } },
+  ],
+  argLayout: {
+    encoding: "RawBorsh",
+    discriminator: [2, 0, 0, 0],
+    args: [{ name: "lamports", type: "u64" }],
+  },
+  callbackUrl: "https://example.com/webhook", // optional
+});
+```
+
+Account `source` kinds are `FeePayer` (the executing wallet), `Static`, `Param` (passed by the caller), `Pda`, `Ata` and `Ephemeral` (a fresh keypair per execution). `client.solanaPrograms.readAccount(programId, address)` reads and decodes an account with the program's IDL.
+
+### 6.3 Calling instructions
+
+`simulate`, `estimate`, `encode` and `execute` all take the same body: `params` by name (64-bit integers as decimal strings, public keys as base58), plus optional `walletId`, `extraAccounts`, `computeBudget` and `memo`.
+
+```typescript
+const call = {
+  params: { recipient: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM", lamports: "1000000" },
+  memo: "payout #42",
+};
+
+const simulation = await client.solanaInstructions.simulate(transferSol.id, call);
+const fee = await client.solanaInstructions.estimate(transferSol.id, call); // fee.totalLamports
+const execution = await client.solanaInstructions.execute(transferSol.id, call);
+```
+
+### 6.4 Mints
+
+Register an existing mint, or create a new one (the wallet becomes its mint authority). Operations return a Transaction.
+
+```typescript
+const { mint, transaction } = await client.solanaMints.create(businessId, {
+  chainId: -2,
+  walletId: wallet.id,
+  name: "Reward points",
+  decimals: 6,
+  tokenProgram: "Token", // or "Token2022"
+  freezeAuthority: wallet.accountAddress, // optional
+});
+// mint.mintAddress is null until `transaction` is confirmed
+
+await client.solanaMints.mintTo(mint.id, { params: { destinationOwner: wallet.accountAddress, amount: "5000000" } });
+await client.solanaMints.transfer(mint.id, { params: { destinationOwner: "9WzD...", amount: "1000000" } });
+// also: burn, createAta, freeze, thaw
+
+const info = await client.solanaMints.info(mint.id); // supply, decimals, authorities
+const { tokenAccount } = await client.solanaMints.balance(mint.id, "9WzD..."); // null without an account
+```
+
+### 6.5 Execution results
+
+Solana executions appear in `client.transactions` like EVM ones. `transactionHash` is the signature, the gas fields are null, and `solana` carries the receipt once the transaction is confirmed. An execution is `Completed` at the `confirmed` commitment; reaching `finalized` later only updates `solana.confirmationStatus`.
+
+```typescript
+const done = await client.transactions.get(execution.id);
+// done.solana?.signature, done.solana?.slot, done.solana?.feeLamports, done.solana?.programLogs
+// contractMethodIds holds the instruction or mint id; filter with { contractMethodId: transferSol.id }
+```
+
+Gas fees, bytecode reads, contract methods, signatures, delegations and contract events are EVM-only.
 
 ---
 

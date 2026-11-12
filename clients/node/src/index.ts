@@ -11,6 +11,10 @@ export * from "./types/struct.js";
 export * from "./types/contractMethod.js";
 export * from "./types/wallet.js";
 export * from "./types/webhooks.js";
+export * from "./types/solana.js";
+export * from "./types/solanaProgram.js";
+export * from "./types/solanaInstruction.js";
+export * from "./types/solanaMint.js";
 
 // Validation exports
 export * from "./validation/abi.js";
@@ -21,6 +25,10 @@ export * from "./validation/struct.js";
 export * from "./validation/contractMethod.js";
 export * from "./validation/wallet.js";
 export * from "./validation/webhooks.js";
+export * from "./validation/solana.js";
+export * from "./validation/solanaProgram.js";
+export * from "./validation/solanaInstruction.js";
+export * from "./validation/solanaMint.js";
 
 // Utility exports
 export * from "./utils/webhook.js";
