@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { chainIdSchema, chainTechnologySchema } from "./common.js";
 import { solanaTransactionReceiptSchema } from "./solana.js";
+import { solanaBatchSchema } from "./solanaBatch.js";
 
 // Validation for log description
 export const logDescriptionSchema = z
@@ -145,6 +146,19 @@ export const transactionSchema = z
       .default(null)
       .describe(
         "The Solana receipt, set once a Solana transaction is confirmed (signature, slot, fee in lamports, program logs). Always null on EVM chains"
+      ),
+    solanaBatch: solanaBatchSchema
+      .nullable()
+      .default(null)
+      .describe(
+        "The client-built transaction, for a Transaction from `solanaBatches.execute`. Null for every other Transaction"
+      ),
+    webhookEndpointId: z
+      .uuid()
+      .nullable()
+      .default(null)
+      .describe(
+        "The webhook endpoint this Transaction's events are delivered to directly. Set only by `solanaBatches.execute`"
       ),
     updated: z
       .number()

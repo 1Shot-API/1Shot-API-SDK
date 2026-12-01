@@ -3,6 +3,7 @@
 import { ZodError } from "zod";
 
 import { Chains } from "../src/categories/chains.js";
+import { SolanaBatches } from "../src/categories/solanaBatches.js";
 import { SolanaInstructions } from "../src/categories/solanaInstructions.js";
 import { SolanaMints } from "../src/categories/solanaMints.js";
 import { SolanaPrograms } from "../src/categories/solanaPrograms.js";
@@ -11,6 +12,7 @@ import { Wallets } from "../src/categories/wallets.js";
 import { IOneShotClient } from "../src/types/client.js";
 import { chainInfoSchema } from "../src/validation/chain.js";
 import { chainIdSchema } from "../src/validation/common.js";
+import { executeSolanaBatchSchema } from "../src/validation/solanaBatch.js";
 import { solanaInstructionCallSchema } from "../src/validation/solanaInstruction.js";
 import { transactionSchema } from "../src/validation/transaction.js";
 import { walletSchema } from "../src/validation/wallet.js";
@@ -91,6 +93,33 @@ const solanaTransaction = {
   gasUsed: null,
   chainTechnology: 1,
   solana: receipt,
+};
+
+const wireTransaction = "AQIDBAUGBwg=";
+const webhookEndpointId = "5a6d4da1-8d6f-4d81-8c6f-4e5f60718293";
+const batchTransaction = {
+  ...solanaTransaction,
+  contractMethodIds: [],
+  contractAddress: owner,
+  name: "Solana Batch",
+  functionName: "batch",
+  to: null,
+  solanaBatch: {
+    version: "V0",
+    messageHash: "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=",
+    instructionCount: 1,
+    usesLookupTables: false,
+    lookupTableAddresses: [],
+    instructions: [
+      {
+        programAddress: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+        programName: "Memo",
+        accountIndices: [1],
+        dataLength: 5,
+      },
+    ],
+  },
+  webhookEndpointId,
 };
 
 const program = {
@@ -252,6 +281,36 @@ const cases: Case[] = [
     invoke: (c) => new SolanaPrograms(c).readAccount(programId, owner, { accountType: "Counter" }),
     method: "GET",
     path: `/solana/programs/${programId}/accounts/${owner}?accountType=Counter`,
+  },
+  // Batches
+  {
+    name: "solanaBatches.simulate",
+    response: {
+      success: true,
+      err: null,
+      logs: [],
+      unitsConsumed: 813,
+      returnData: null,
+      feeLamports: "10020",
+    },
+    invoke: (c) => new SolanaBatches(c).simulate({ walletId, transaction: wireTransaction }),
+    method: "POST",
+    path: "/solana/batches/simulate",
+    body: { walletId, transaction: wireTransaction },
+  },
+  {
+    name: "solanaBatches.execute",
+    response: batchTransaction,
+    invoke: (c) =>
+      new SolanaBatches(c).execute({
+        walletId,
+        transaction: wireTransaction,
+        webhookEndpointId,
+        sponsorOnly: true,
+      }),
+    method: "POST",
+    path: "/solana/batches/execute",
+    body: { walletId, transaction: wireTransaction, webhookEndpointId, sponsorOnly: true },
   },
   // Instructions
   {
@@ -460,8 +519,8 @@ const cases: Case[] = [
 ];
 
 describe("Solana categories", () => {
-  it("cover all 30 Solana operations", () => {
-    expect(cases).toHaveLength(30);
+  it("cover all 32 Solana operations", () => {
+    expect(cases).toHaveLength(32);
   });
 
   test.each(cases)("$name sends $method $path and parses the response", async (testCase) => {
@@ -602,6 +661,15 @@ describe("Transactions", () => {
     const parsed = transactionSchema.parse(evmTransaction);
     expect(parsed.chainTechnology).toBe(0);
     expect(parsed.solana).toBeNull();
+    expect(parsed.solanaBatch).toBeNull();
+    expect(parsed.webhookEndpointId).toBeNull();
+  });
+
+  it("parse a Solana batch execution with its summary and webhook endpoint", () => {
+    const parsed = transactionSchema.parse(batchTransaction);
+    expect(parsed.solanaBatch?.instructionCount).toBe(1);
+    expect(parsed.solanaBatch?.instructions[0].programName).toBe("Memo");
+    expect(parsed.webhookEndpointId).toBe(webhookEndpointId);
   });
 });
 
@@ -622,6 +690,24 @@ describe("Solana instruction calls", () => {
         extraAccounts: [
           { address: "0x1234567890123456789012345678901234567890", isWritable: false },
         ],
+      })
+    ).toThrow(ZodError);
+  });
+});
+
+describe("Solana batches", () => {
+  it("reject a transaction that is not Base64", () => {
+    expect(() => executeSolanaBatchSchema.parse({ walletId, transaction: "not base64!" })).toThrow(
+      ZodError
+    );
+  });
+
+  it("reject a webhookEndpointId that is not a UUID", () => {
+    expect(() =>
+      executeSolanaBatchSchema.parse({
+        walletId,
+        transaction: wireTransaction,
+        webhookEndpointId: "endpoint",
       })
     ).toThrow(ZodError);
   });

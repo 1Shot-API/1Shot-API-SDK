@@ -15,6 +15,7 @@ export * from "./types/solana.js";
 export * from "./types/solanaProgram.js";
 export * from "./types/solanaInstruction.js";
 export * from "./types/solanaMint.js";
+export * from "./types/solanaBatch.js";
 
 // Validation exports
 export * from "./validation/abi.js";
@@ -28,6 +29,7 @@ export * from "./validation/webhooks.js";
 export * from "./validation/solana.js";
 export * from "./validation/solanaProgram.js";
 export * from "./validation/solanaInstruction.js";
+export * from "./validation/solanaBatch.js";
 export * from "./validation/solanaMint.js";
 
 // Utility exports

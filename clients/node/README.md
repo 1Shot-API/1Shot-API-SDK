@@ -667,7 +667,7 @@ const { response, page, pageSize, totalResults } =
 
 ## 6. Solana
 
-1Shot API runs Solana (mainnet as chain `-1`, devnet as `-2`) alongside EVM chains. Solana uses its own definitions instead of Contract Methods: **programs** (`client.solanaPrograms`), the **instructions** you call on them (`client.solanaInstructions`, the Solana equivalent of Contract Methods), and SPL Token / Token-2022 **mints** (`client.solanaMints`). Wallets, executions (`client.transactions`) and webhooks are shared with EVM.
+1Shot API runs Solana (mainnet as chain `-1`, devnet as `-2`) alongside EVM chains. Solana uses its own definitions instead of Contract Methods: **programs** (`client.solanaPrograms`), the **instructions** you call on them (`client.solanaInstructions`, the Solana equivalent of Contract Methods), SPL Token / Token-2022 **mints** (`client.solanaMints`), and **batches** (`client.solanaBatches`): transactions you build yourself, with a Wallet as fee payer. Wallets, executions (`client.transactions`) and webhooks are shared with EVM.
 
 Solana conventions:
 
@@ -779,6 +779,24 @@ Solana executions appear in `client.transactions` like EVM ones. `transactionHas
 const done = await client.transactions.get(execution.id);
 // done.solana?.signature, done.solana?.slot, done.solana?.feeLamports, done.solana?.programLogs
 // contractMethodIds holds the instruction or mint id; filter with { contractMethodId: transferSol.id }
+```
+
+### 6.6 Batches: transactions you build
+
+`client.solanaBatches` sponsors a transaction you build and your users sign. Set the Wallet's address as the fee payer (static account 0), have every other signer sign, and send the Base64 wire transaction; 1Shot adds only the fee payer's signature. The message is never changed, so a blockhash that expires is final: build and sign again. The same message cannot be executed twice, and only credentials that are not restricted to specific definitions can execute batches.
+
+```typescript
+// Before the user signs: simulate exactly as given, and get the exact fee
+const quote = await client.solanaBatches.simulate({ walletId: wallet.id, transaction: unsignedBase64 });
+// quote.success, quote.logs, quote.feeLamports
+
+const execution = await client.solanaBatches.execute({
+  walletId: wallet.id,
+  transaction: signedBase64,
+  webhookEndpointId: endpoint.id, // optional: events go straight to this endpoint, no trigger needed
+  sponsorOnly: true, // optional: refuse any instruction that touches the fee payer
+});
+// execution.name === "Solana Batch"; execution.solanaBatch lists the instructions
 ```
 
 Gas fees, bytecode reads, contract methods, signatures, delegations and contract events are EVM-only.

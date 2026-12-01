@@ -1,6 +1,7 @@
 import { Chains } from "./categories/chains.js";
 import { ContractEvents } from "./categories/contractEvents.js";
 import { ContractMethods } from "./categories/contractMethods.js";
+import { SolanaBatches } from "./categories/solanaBatches.js";
 import { SolanaInstructions } from "./categories/solanaInstructions.js";
 import { SolanaMints } from "./categories/solanaMints.js";
 import { SolanaPrograms } from "./categories/solanaPrograms.js";
@@ -31,6 +32,7 @@ export class OneShotClient implements IOneShotClient {
   public readonly solanaPrograms: SolanaPrograms;
   public readonly solanaInstructions: SolanaInstructions;
   public readonly solanaMints: SolanaMints;
+  public readonly solanaBatches: SolanaBatches;
 
   constructor(config: ClientConfig) {
     this.config = {
@@ -47,6 +49,7 @@ export class OneShotClient implements IOneShotClient {
     this.solanaPrograms = new SolanaPrograms(this);
     this.solanaInstructions = new SolanaInstructions(this);
     this.solanaMints = new SolanaMints(this);
+    this.solanaBatches = new SolanaBatches(this);
   }
 
   private async getAccessToken(): Promise<string> {
