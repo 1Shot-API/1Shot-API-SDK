@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { chainIdSchema, chainTechnologySchema } from "./common.js";
+
 // Validation for one historical block fee item (eth_feeHistory normalized)
 export const blockHistorySchema = z
   .object({
@@ -84,7 +86,12 @@ export const nativeCurrencyInformationSchema = z
 export const chainInfoSchema = z
   .object({
     name: z.string().describe("The name of the chain"),
-    chainId: z.number().int().positive().describe("The ChainId of a supported chain on 1Shot API"),
+    chainId: chainIdSchema,
+    chainTechnology: chainTechnologySchema
+      .default(0)
+      .describe(
+        "The technology of the chain, either EVM (0) or Solana (1). Defaults to 0 for servers that predate Solana"
+      ),
     averageBlockMiningTime: z
       .number()
       .describe("The average time it takes to mine a block on the chain"),
@@ -126,7 +133,11 @@ export const listChainsSchema = z
 // Validation for get fees parameters
 export const getFeesSchema = z
   .object({
-    chainId: z.number().int().positive().describe("The ChainId of a supported chain on 1Shot API"),
+    chainId: z
+      .number()
+      .int()
+      .positive()
+      .describe("The ChainId of a supported EVM chain on 1Shot API. Gas fees are EVM-only"),
     numberOfBlocks: z
       .number()
       .int()
@@ -155,7 +166,11 @@ export const contractCodeInfoSchema = z
 // Validation for getCode parameters
 export const getCodeSchema = z
   .object({
-    chainId: z.number().int().positive().describe("Chain ID to query"),
+    chainId: z
+      .number()
+      .int()
+      .positive()
+      .describe("EVM chain ID to query. Bytecode reads are EVM-only"),
     contractAddress: z.string().describe("Contract or account address to inspect"),
   })
   .describe("Parameters for inspecting bytecode at an address on a chain");

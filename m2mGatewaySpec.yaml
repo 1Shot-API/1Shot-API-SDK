@@ -123,7 +123,7 @@ paths:
       tags:
         - Chains
         - Get
-      description: Gets current gas fees and fee history for the specified chain. Returns either gasPrice for non-EIP-1559 chains (like Binance) or maxFeePerGas/maxPriorityFeePerGas plus nextBaseFeePerGas/history for EIP-1559 enabled chains.
+      description: Gets current gas fees and fee history for the specified chain. Returns either gasPrice for non-EIP-1559 chains (like Binance) or maxFeePerGas/maxPriorityFeePerGas plus nextBaseFeePerGas/history for EIP-1559 enabled chains. EVM chains only; Solana chains return 400. To price a Solana transaction, use `POST /solana/instructions/{instructionId}/estimate`.
       parameters:
         - name: chainId
           in: path
@@ -162,7 +162,7 @@ paths:
         - Chains
         - Get
       description: |
-        Returns whether the address has contract bytecode on the given chain (`eth_getCode`) and, when the bytecode matches the EIP-7702 delegation designator (`0xef0100` + 20-byte implementation), the delegated implementation contract address. Counts against the same monthly read quota as reading a Contract Method.
+        Returns whether the address has contract bytecode on the given chain (`eth_getCode`) and, when the bytecode matches the EIP-7702 delegation designator (`0xef0100` + 20-byte implementation), the delegated implementation contract address. Counts against the same monthly read quota as reading a Contract Method. EVM chains only; Solana chains return 400.
       parameters:
         - name: chainId
           in: path
@@ -184,6 +184,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ContractCodeInfo"
+        400:
+          $ref: "#/components/responses/BadRequestError"
         422:
           $ref: "#/components/responses/UnprocessableEntityError"
         500:
@@ -1489,7 +1491,7 @@ paths:
         - name: contractMethodId
           in: query
           required: false
-          description: Will filter the results to only those Transactions for this particular Contract Method.
+          description: Will filter the results to only those Transactions for this particular Contract Method. A Solana Instruction or Solana Mint ID also works here.
           schema:
             $ref: "#/components/schemas/ContractMethodId"
         - name: apiCredentialId
@@ -1676,7 +1678,7 @@ paths:
                 lowBalanceThreshold:
                   type: string
                   format: big-number-string
-                  description: The low balance threshold for the wallet. Defaults to 10000000000000000. (0.01 ETH)
+                  description: The low balance threshold for the wallet, in the chain's base units. Defaults to 10000000000000000 (0.01 ETH) on EVM chains and to the chain's default on Solana chains.
               required:
                 - chainId
                 - name
@@ -1821,7 +1823,7 @@ paths:
     post:
       tags:
         - Wallets
-      description: Initiates a tranfer of the chains' native token from the Wallet. This is almost the same as executing a Contract Method except there is no contract involved.
+      description: Initiates a tranfer of the chains' native token from the Wallet. This is almost the same as executing a Contract Method except there is no contract involved. On Solana chains this transfers SOL, `destinationAccountAddress` is a base58 address, and `transferAmount` is in lamports. A transfer to a new Solana account must be at least the rent-exempt minimum (890,880 lamports).
       parameters:
         - name: walletId
           in: path
@@ -1841,11 +1843,11 @@ paths:
                 transferAmount:
                   type: string
                   format: big-number-string
-                  description: the amount of native token to transfer. This is the "value" parameter in the actual transaction. If you omit this parameter, 1Shot API will calculate the maximum amount of token that you can transfer, getting as close to zeroing out the Wallet as possible.
+                  description: the amount of native token to transfer, in the chain's base units (wei on EVM chains, whole lamports on Solana chains). This is the "value" parameter in the actual transaction. If you omit this parameter, 1Shot API will calculate the maximum amount of token that you can transfer, getting as close to zeroing out the Wallet as possible. On Solana chains the Wallet keeps its rent-exempt reserve.
                   example: "123400000000000000000"
                 memo:
                   type: string
-                  description: An optional memo for the transfer
+                  description: An optional memo for the transfer. On Solana chains it is also written on chain with the memo program, and is limited to 256 characters.
               required:
                 - destinationAccountAddress
       security:
@@ -3515,6 +3517,1307 @@ paths:
         503:
           $ref: "#/components/responses/DatabaseError"
 
+  /business/{businessId}/solana/programs:
+    post:
+      tags:
+        - Solana Programs
+        - Create
+      summary: Register a Solana Program
+      operationId: addSolanaProgram
+      description: |
+        Registers an on-chain Solana program by address without an IDL. Add Instructions to it by hand with `POST /solana/programs/{programId}/instructions`, or use `POST /business/{businessId}/solana/programs/idl` to import a program and all of its instructions from an Anchor IDL.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddSolanaProgramRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the new Solana Program.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaProgram"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    get:
+      tags:
+        - Solana Programs
+        - List
+      summary: List Solana Programs
+      operationId: listSolanaPrograms
+      description: |
+        Gets a paged list of the Business's Solana Programs. The IDL is omitted from list items; `hasIdl` says whether one is stored.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+        - name: chainId
+          in: query
+          description: Only return resources on this Solana chain
+          required: false
+          schema:
+            $ref: "#/components/schemas/EChain"
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PageSize"
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Page"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a paged response of Solana Program objects.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      response:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SolanaProgram"
+                  - $ref: "#/components/schemas/PagedResponse"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /business/{businessId}/solana/programs/idl:
+    post:
+      tags:
+        - Solana Programs
+        - Create
+      summary: Import a Solana Program from an Anchor IDL
+      operationId: addSolanaProgramFromIdl
+      description: |
+        Registers a program from its Anchor (0.30 or later) IDL and creates one Solana Instruction per IDL instruction, each using `walletId` as its default fee payer.
+        Pass the IDL JSON in `idl`, or omit it and pass `programAddress` to fetch the IDL the program published on chain. When both are given, the IDL's `address` must match `programAddress`.
+        The importer infers account sources from the IDL (PDAs, associated token accounts, fixed addresses, and the fee payer). Anything it had to guess, such as a signer it treated as a fresh keypair, is reported in `warnings`; review those instructions before executing them.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportSolanaProgramRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the program, its instructions and any importer warnings. The program's IDL is omitted; read it with `GET /solana/programs/{programId}`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaProgramImportResult"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/programs/{programId}:
+    get:
+      tags:
+        - Solana Programs
+        - Get
+      summary: Get a Solana Program
+      operationId: getSolanaProgram
+      description: |
+        Gets a single Solana Program, including its stored IDL when it has one. An unknown or deleted id returns 403 with an `UnknownEntityError`.
+      parameters:
+        - name: programId
+          in: path
+          description: The Solana Program
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaProgramId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the Solana Program.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaProgram"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    put:
+      tags:
+        - Solana Programs
+        - Update
+      summary: Update a Solana Program
+      operationId: updateSolanaProgram
+      description: |
+        Updates the name or description of a Solana Program. Omitted fields are left unchanged. The address and IDL cannot be changed.
+      parameters:
+        - name: programId
+          in: path
+          description: The Solana Program
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaProgramId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSolanaProgramRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the updated Solana Program, without its IDL.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaProgram"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    delete:
+      tags:
+        - Solana Programs
+        - Delete
+      summary: Delete a Solana Program
+      operationId: deleteSolanaProgram
+      description: |
+        Deletes a Solana Program and all of its Solana Instructions. Past Transactions keep their names.
+      parameters:
+        - name: programId
+          in: path
+          description: The Solana Program
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaProgramId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                required:
+                  - success
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/programs/{programId}/accounts/{address}:
+    get:
+      tags:
+        - Solana Programs
+        - Get
+      summary: Read and decode a program account
+      operationId: readSolanaAccount
+      description: |
+        Reads an account owned by the program and decodes its data with the program's stored IDL. The account type is detected from the account's discriminator unless `accountType` names it.
+        The program must have an IDL, and the account must be owned by the program and hold an IDL account type.
+      parameters:
+        - name: programId
+          in: path
+          description: The Solana Program
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaProgramId"
+        - name: address
+          in: path
+          description: The account to read
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaAccountAddress"
+        - name: accountType
+          in: query
+          description: The IDL account type to decode the data as. Detected from the discriminator when omitted.
+          required: false
+          schema:
+            type: string
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the decoded account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaDecodedAccount"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/programs/{programId}/instructions:
+    post:
+      tags:
+        - Solana Instructions
+        - Create
+      summary: Add a Solana Instruction
+      operationId: addSolanaInstruction
+      description: |
+        Adds an instruction definition to a Solana Program by hand. Instructions imported from an IDL are created automatically.
+        `accounts` lists the instruction's account slots in order, and `argLayout` describes how its arguments are Borsh-encoded. Pass `callbackUrl` to receive webhooks when executions of this instruction finish.
+      parameters:
+        - name: programId
+          in: path
+          description: The Solana Program
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaProgramId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddSolanaInstructionRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the new Solana Instruction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaInstruction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /business/{businessId}/solana/instructions:
+    get:
+      tags:
+        - Solana Instructions
+        - List
+      summary: List Solana Instructions
+      operationId: listSolanaInstructions
+      description: |
+        Gets a paged list of the Business's Solana Instructions, optionally limited to one program.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+        - name: programId
+          in: query
+          description: Only return instructions of this Solana Program
+          required: false
+          schema:
+            $ref: "#/components/schemas/SolanaProgramId"
+        - name: chainId
+          in: query
+          description: Only return resources on this Solana chain
+          required: false
+          schema:
+            $ref: "#/components/schemas/EChain"
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PageSize"
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Page"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a paged response of Solana Instruction objects.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      response:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SolanaInstruction"
+                  - $ref: "#/components/schemas/PagedResponse"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/instructions/{instructionId}:
+    get:
+      tags:
+        - Solana Instructions
+        - Get
+      summary: Get a Solana Instruction
+      operationId: getSolanaInstruction
+      description: |
+        Gets a single Solana Instruction. An unknown or deleted id returns 403 with an `UnknownEntityError`.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the Solana Instruction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaInstruction"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    put:
+      tags:
+        - Solana Instructions
+        - Update
+      summary: Update a Solana Instruction
+      operationId: updateSolanaInstruction
+      description: |
+        Updates a Solana Instruction. Omitted fields are left unchanged; `computeBudget: null` clears the compute budget and `callbackUrl: null` removes the webhook.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSolanaInstructionRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the updated Solana Instruction.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaInstruction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    delete:
+      tags:
+        - Solana Instructions
+        - Delete
+      summary: Delete a Solana Instruction
+      operationId: deleteSolanaInstruction
+      description: |
+        Deletes a Solana Instruction. Past Transactions keep their names.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                required:
+                  - success
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/instructions/{instructionId}/simulate:
+    post:
+      tags:
+        - Solana Instructions
+      summary: Simulate a Solana Instruction
+      operationId: simulateSolanaInstruction
+      description: |
+        Builds, signs and simulates the instruction without submitting it. Nothing on chain changes and no fee is charged. A failed simulation is still a 200, with `success: false` and the program's error and logs.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaInstructionCallRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the simulation result.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaSimulationResult"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/instructions/{instructionId}/estimate:
+    post:
+      tags:
+        - Solana Instructions
+      summary: Estimate the cost of a Solana Instruction
+      operationId: estimateSolanaInstruction
+      description: |
+        Estimates the lamports an execution would cost: the base signature fee, the priority fee from the compute budget, and rent for any accounts the transaction creates.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaInstructionCallRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the fee estimate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaFeeEstimate"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/instructions/{instructionId}/encode:
+    post:
+      tags:
+        - Solana Instructions
+      summary: Encode a Solana Instruction
+      operationId: encodeSolanaInstruction
+      description: |
+        Resolves every account and encodes the arguments without signing or submitting anything. Use it to check how `params` map onto the instruction.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaInstructionCallRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the resolved instruction plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaInstructionPlan"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/instructions/{instructionId}/execute:
+    post:
+      tags:
+        - Solana Instructions
+      summary: Execute a Solana Instruction
+      operationId: executeSolanaInstruction
+      description: |
+        Submits the instruction on chain, paid for and signed by the Wallet. The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the instruction's `callbackUrl` webhook.
+      parameters:
+        - name: instructionId
+          in: path
+          description: The Solana Instruction
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaInstructionId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaInstructionCallRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /business/{businessId}/solana/mints:
+    post:
+      tags:
+        - Solana Mints
+        - Create
+      summary: Register an existing SPL token mint
+      operationId: registerSolanaMint
+      description: |
+        Registers an existing SPL Token or Token-2022 mint so the Wallet can operate on it. The decimals and token program are read from the chain.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterSolanaMintRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the new Solana Mint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaMint"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    get:
+      tags:
+        - Solana Mints
+        - List
+      summary: List Solana Mints
+      operationId: listSolanaMints
+      description: |
+        Gets a paged list of the Business's Solana Mints.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+        - name: chainId
+          in: query
+          description: Only return resources on this Solana chain
+          required: false
+          schema:
+            $ref: "#/components/schemas/EChain"
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/PageSize"
+        - name: page
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/Page"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a paged response of Solana Mint objects.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - type: object
+                    properties:
+                      response:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SolanaMint"
+                  - $ref: "#/components/schemas/PagedResponse"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /business/{businessId}/solana/mints/create:
+    post:
+      tags:
+        - Solana Mints
+        - Create
+      summary: Create a new SPL token mint
+      operationId: createSolanaMint
+      description: |
+        Creates a new mint on chain with the Wallet as its mint authority. The returned mint has a null `mintAddress` until the creation Transaction is confirmed.
+      parameters:
+        - name: businessId
+          in: path
+          description: The Business that owns the resources
+          required: true
+          schema:
+            $ref: "#/components/schemas/BusinessId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateSolanaMintRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the new Solana Mint and the Transaction that creates it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaMintCreateResult"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}:
+    get:
+      tags:
+        - Solana Mints
+        - Get
+      summary: Get a Solana Mint
+      operationId: getSolanaMint
+      description: |
+        Gets a single Solana Mint. An unknown or deleted id returns 403 with an `UnknownEntityError`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the Solana Mint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaMint"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    put:
+      tags:
+        - Solana Mints
+        - Update
+      summary: Update a Solana Mint
+      operationId: updateSolanaMint
+      description: |
+        Updates a Solana Mint. Omitted fields are left unchanged; `callbackUrl: null` removes the webhook.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateSolanaMintRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the updated Solana Mint.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaMint"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+    delete:
+      tags:
+        - Solana Mints
+        - Delete
+      summary: Delete a Solana Mint
+      operationId: deleteSolanaMint
+      description: |
+        Removes the mint from 1Shot. Nothing changes on chain, and the same address can be registered again.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                required:
+                  - success
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/info:
+    get:
+      tags:
+        - Solana Mints
+        - Get
+      summary: Read a mint's on-chain state
+      operationId: readSolanaMintInfo
+      description: |
+        Reads the mint's current supply, decimals and authorities from the chain.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the mint's on-chain state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaMintInfo"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/balance/{owner}:
+    get:
+      tags:
+        - Solana Mints
+        - Get
+      summary: Read a token balance
+      operationId: readSolanaTokenBalance
+      description: |
+        Reads the owner's associated token account for this mint. `tokenAccount` is null when the owner has no token account yet.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+        - name: owner
+          in: path
+          description: The wallet whose token account to read
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaAccountAddress"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns the owner's token account, or null.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SolanaTokenBalance"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/transfer:
+    post:
+      tags:
+        - Solana Mints
+      summary: Transfer tokens
+      operationId: transferSolanaMintTokens
+      description: |
+        Transfers tokens from the Wallet's associated token account to `destinationOwner`'s, creating the destination account first unless `createDestinationAta` is false.
+        The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the mint's `callbackUrl` webhook. An operation that fails on chain, such as burning more than the balance, ends with status `Failed` and a `failureReason`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaMintTransferRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/mintTo:
+    post:
+      tags:
+        - Solana Mints
+      summary: Mint tokens
+      operationId: mintSolanaMintTokens
+      description: |
+        Mints new tokens into `destinationOwner`'s associated token account. The Wallet must be the mint authority.
+        The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the mint's `callbackUrl` webhook. An operation that fails on chain, such as burning more than the balance, ends with status `Failed` and a `failureReason`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaMintTransferRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/burn:
+    post:
+      tags:
+        - Solana Mints
+      summary: Burn tokens
+      operationId: burnSolanaMintTokens
+      description: |
+        Burns tokens from the Wallet's own associated token account.
+        The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the mint's `callbackUrl` webhook. An operation that fails on chain, such as burning more than the balance, ends with status `Failed` and a `failureReason`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaMintBurnRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/createAta:
+    post:
+      tags:
+        - Solana Mints
+      summary: Create an associated token account
+      operationId: createSolanaMintTokenAccount
+      description: |
+        Creates `owner`'s associated token account for this mint, paid for by the Wallet. Succeeds without change when it already exists.
+        The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the mint's `callbackUrl` webhook. An operation that fails on chain, such as burning more than the balance, ends with status `Failed` and a `failureReason`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaMintCreateAtaRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/freeze:
+    post:
+      tags:
+        - Solana Mints
+      summary: Freeze a token account
+      operationId: freezeSolanaMintTokenAccount
+      description: |
+        Freezes `tokenAccountOwner`'s associated token account. The Wallet must be the mint's freeze authority.
+        The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the mint's `callbackUrl` webhook. An operation that fails on chain, such as burning more than the balance, ends with status `Failed` and a `failureReason`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaMintFreezeThawRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
+  /solana/mints/{mintId}/thaw:
+    post:
+      tags:
+        - Solana Mints
+      summary: Thaw a token account
+      operationId: thawSolanaMintTokenAccount
+      description: |
+        Thaws `tokenAccountOwner`'s frozen associated token account. The Wallet must be the mint's freeze authority.
+        The returned Transaction is not confirmed yet; poll `GET /transactions/{transactionId}` or use the mint's `callbackUrl` webhook. An operation that fails on chain, such as burning more than the balance, ends with status `Failed` and a `failureReason`.
+      parameters:
+        - name: mintId
+          in: path
+          description: The Solana Mint
+          required: true
+          schema:
+            $ref: "#/components/schemas/SolanaMintId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SolanaMintFreezeThawRequest"
+      security:
+        - OAuth2ClientCredentials:
+          - read:api
+      responses:
+        200:
+          description: Returns a Transaction object, which will not be confirmed yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Transaction"
+        400:
+          $ref: "#/components/responses/BadRequestError"
+        403:
+          $ref: "#/components/responses/ForbiddenError"
+        422:
+          $ref: "#/components/responses/UnprocessableEntityError"
+        500:
+          $ref: "#/components/responses/DatabaseError"
+        503:
+          $ref: "#/components/responses/DatabaseError"
+
 components:
   securitySchemes:
     OAuth2ClientCredentials:
@@ -4020,6 +5323,7 @@ components:
             content:
               type: string
               format: json
+              description: The JSON payload of the event. Transaction execution events include `chainTechnology` and a `solana` receipt object, which is null on EVM chains and replaces the EVM `transactionReceipt` (null) on Solana chains.
             status:
               $ref: "#/components/schemas/EWebhookStatus"
           required:
@@ -4168,8 +5472,10 @@ components:
         
     EChain:
       type: integer
-      description: The ChainId of a supported chain on 1Shot API
+      description: The ChainId of a supported chain on 1Shot API. Solana chains, which have no EVM chain id, use negative values (-1 for Solana mainnet, -2 for Solana devnet).
       enum:
+        - -1
+        - -2
         - 1
         - 11155111
         - 42
@@ -4201,9 +5507,10 @@ components:
 
     EChainTechnology:
       type: integer
-      description: The technology of the chain. 1Shot currently only supports EVM (0) chains
+      description: The technology of the chain, either EVM (0) or Solana (1).
       enum:
         - 0
+        - 1
 
     EChainType:
       type: string
@@ -4214,18 +5521,16 @@ components:
 
     ContractAddress:
       type: string
-      description: string address of contract
-      format: evm-address
+      description: The address of a contract. This is a 0x-prefixed hex address on EVM chains, or a base58 program or mint address (such as "11111111111111111111111111111111") on Solana chains.
       example: "0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"
       
     AccountAddress:
       type: string
-      description: An EVM address that designates an Externally Owned Account (EOA). Wallets are an example of an EOA.
-      format: evm-address
+      description: The address of an account. On EVM chains this is a 0x-prefixed hex address that designates an Externally Owned Account (EOA), and on Solana chains a base58 public key (such as "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"). Wallets are an example of an EOA.
       example: "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
       
     Wallet:
-      description: A Wallet is a custodial "hot" wallet controlled by 1Shot. It is a normal Externally Owned Account, and can be used like any normal wallet. 1Shot executes Contract Methods via a Wallet, which must at least hold some gas token for the chain. Wallets are linked to a particular chain for safety and ease of use; technically an EOA address can be used on any EVM chain but the potential for confusion is greater than the utility provided. You may define as many Wallets as you need. Each Contract Method is configured with a default Wallet but this can be overridden. The Contract Method will be submitted via that Wallet and paid for from that Wallet. Wallets owned by a Business are the only ones used by 1Shot, but wallets owned by an individual User may be supported in the future.
+      description: A Wallet is a custodial "hot" wallet controlled by 1Shot. It is a normal Externally Owned Account, and can be used like any normal wallet. 1Shot executes Contract Methods via a Wallet, which must at least hold some gas token for the chain. Wallets are linked to a particular chain for safety and ease of use; technically an EOA address can be used on any EVM chain but the potential for confusion is greater than the utility provided. You may define as many Wallets as you need. Each Contract Method is configured with a default Wallet but this can be overridden. The Contract Method will be submitted via that Wallet and paid for from that Wallet. Wallets owned by a Business are the only ones used by 1Shot, but wallets owned by an individual User may be supported in the future. On Solana chains the `accountAddress` is a base58 public key, `erc7702ContractAddress` is always null and `permit2AuthorizedContractAddresses` is always empty.
       allOf:
         - type: object
           properties:
@@ -4507,7 +5812,7 @@ components:
               
     
     Transaction:
-      description: A single execution of a Contract Method. This is a record of your execution history. Transactions are updated as they move forward on the blockchain.
+      description: A single execution of a Contract Method, a Solana Instruction or a Solana Mint operation, or a native token transfer. This is a record of your execution history. Transactions are updated as they move forward on the blockchain. On Solana chains the gas fields are null and the on-chain result is in `solana`.
       allOf:
         - type: object
           properties:
@@ -4515,6 +5820,7 @@ components:
               $ref: "#/components/schemas/TransactionId"
             contractMethodIds:
               type: array
+              description: The IDs of what was executed. These are Contract Method IDs on EVM chains, or the Solana Instruction or Solana Mint ID on Solana chains. Empty for native token transfers.
               items:
                 $ref: "#/components/schemas/ContractMethodId"
             apiCredentialId:
@@ -4538,15 +5844,15 @@ components:
             transactionHash:
               type: string
               nullable: true
-              description: The hash of the Transaction. Only calculated once the status is Submitted. This is an immutable value and can be looked up on the appropriate block scanner.
+              description: The hash of the Transaction. Only calculated once the status is Submitted. This is an immutable value and can be looked up on the appropriate block scanner. On Solana chains this is the transaction signature.
             contractAddress:
               $ref: "#/components/schemas/ContractAddress"
             name:
               type: string
-              description: the name of the associated Contract Method. Included as a convienience.
+              description: the name of the associated Contract Method, Solana Instruction or Solana Mint. Included as a convienience.
             functionName:
               type: string
-              description: The functionName of the associated Contract Method. Included as a convienience.
+              description: The functionName of the associated Contract Method. Included as a convienience. For a Solana Instruction this is its `instructionName`, and for a Solana Mint it is the operation, such as `Transfer`.
             chainId:
               $ref: "#/components/schemas/EChain"
             memo:
@@ -4568,47 +5874,59 @@ components:
               example: "Transaction reverted"
             from:
               type: string
-              format: evm-address
-              description: The address of the account that sent the transaction.
+              description: The address of the account that sent the transaction. A base58 address on Solana chains.
               example: "0x1234567890123456789012345678901234567890"
             to:
               type: string
-              format: evm-address
-              description: The address of the account that received the transaction.
+              nullable: true
+              description: The address of the account that received the transaction. A base58 address on Solana chains.
               example: "0x1234567890123456789012345678901234567890"
             gasPrice:
               type: string
               format: big-number-string
-              description: The gas price of the transaction.
+              nullable: true
+              description: The gas price of the transaction. Null on Solana chains.
               example: "123400000000000000000"
             gasLimit:
               type: string
               format: big-number-string
-              description: The gas limit of the transaction.
+              nullable: true
+              description: The gas limit of the transaction. Null on Solana chains.
               example: "123400000000000000000"
             maxFeePerGas:
               type: string
               format: big-number-string
-              description: The max fee per gas of the transaction.
+              nullable: true
+              description: The max fee per gas of the transaction. Null on Solana chains.
               example: "123400000000000000000"
             maxPriorityFeePerGas:
               type: string
               format: big-number-string
-              description: The max priority fee per gas of the transaction.
+              nullable: true
+              description: The max priority fee per gas of the transaction. Null on Solana chains.
               example: "123400000000000000000"
             gasUsed:
               type: string
               format: big-number-string
-              description: The gas used by the transaction.
+              nullable: true
+              description: The gas used by the transaction. Null on Solana chains and until the transaction is mined.
               example: "123400000000000000000"
             logs:
               type: array
               description: The logs, if any, emitted by the transaction.
               items:
                 $ref: "#/components/schemas/LogDescription"
+            chainTechnology:
+              $ref: "#/components/schemas/EChainTechnology"
+            solana:
+              allOf:
+                - $ref: "#/components/schemas/SolanaTransactionReceipt"
+                - type: object
+                  nullable: true
+                  description: The Solana receipt, set once a Solana Transaction is confirmed. Always null on EVM chains.
           required:
             - id
-            - contractMethodId
+            - contractMethodIds
             - apiCredentialId
             - apiKey
             - userId
@@ -4627,6 +5945,8 @@ components:
             - gasLimit
             - maxFeePerGas
             - maxPriorityFeePerGas
+            - chainTechnology
+            - solana
         - $ref: "#/components/schemas/EntityBookKeeping"
         
     JSONValue:
@@ -5166,6 +6486,8 @@ components:
           $ref: "#/components/schemas/NativeCurrencyInformation"
         type:
           $ref: "#/components/schemas/EChainType"
+        chainTechnology:
+          $ref: "#/components/schemas/EChainTechnology"
 
     NativeCurrencyInformation:
       description: Information about the native currency of a chain
@@ -5455,3 +6777,1000 @@ components:
         - logIndex
         - removed
         - topics
+
+    SolanaProgramId:
+      type: string
+      format: uuid
+      description: The internal ID of a Solana Program
+      example: 3c9a1d4e-5b2f-4e8a-9c71-0d6f2a8b4e13
+
+    SolanaInstructionId:
+      type: string
+      format: uuid
+      description: The internal ID of a Solana Instruction
+      example: 7e2b9f30-1c4d-4a6e-8f5b-2d9c0a7e6b41
+
+    SolanaMintId:
+      type: string
+      format: uuid
+      description: The internal ID of a Solana Mint
+      example: 9b4f6a12-3e8d-4c7b-a1f0-5e2d8c9b7a36
+
+    SolanaAccountAddress:
+      type: string
+      pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+      description: A base58-encoded Solana account address (a 32-byte public key).
+      example: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
+
+    SolanaProgramAddress:
+      type: string
+      pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+      description: The base58-encoded address of a Solana program.
+      example: "11111111111111111111111111111111"
+
+    SolanaTokenAddress:
+      type: string
+      pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
+      description: The base58-encoded address of an SPL Token or Token-2022 mint.
+      example: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+
+    SolanaTransactionSignature:
+      type: string
+      pattern: "^[1-9A-HJ-NP-Za-km-z]{64,88}$"
+      description: A base58-encoded Solana transaction signature. This is the Solana equivalent of a transaction hash.
+      example: "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW"
+
+    Lamports:
+      type: string
+      format: big-number-string
+      description: An amount of lamports, the base unit of SOL (1 SOL = 1,000,000,000 lamports), as a decimal string.
+      example: "5000"
+
+    ESolanaTokenProgram:
+      type: string
+      description: The SPL token program that owns a mint.
+      enum:
+        - Token
+        - Token2022
+
+    SolanaComputeBudget:
+      type: object
+      description: Optional compute budget for a Solana transaction. 1Shot fills in any field left out, sizing the compute unit limit from a simulation of the transaction plus a margin and the priority fee from recent fees on the chain.
+      properties:
+        computeUnitLimit:
+          type: integer
+          minimum: 1
+          maximum: 1400000
+          description: The maximum compute units the transaction may consume.
+          example: 200000
+        computeUnitPrice:
+          type: string
+          format: big-number-string
+          description: The priority fee, in micro-lamports per compute unit.
+          example: "1000"
+
+    SolanaExtraAccount:
+      type: object
+      description: An extra account appended after the instruction's own accounts, for programs that read remaining accounts.
+      additionalProperties: false
+      properties:
+        address:
+          $ref: "#/components/schemas/SolanaAccountAddress"
+        isWritable:
+          type: boolean
+      required:
+        - address
+        - isWritable
+
+    AnchorIdl:
+      type: object
+      additionalProperties: true
+      description: |
+        An Anchor IDL in the 0.30 (or later) format, as produced by `anchor build`. It must include `address`, `metadata` (with `name`, `version` and `spec`) and `instructions`; `accounts`, `events`, `errors`, `types` and `constants` are optional. Legacy (pre-0.30) IDLs are rejected; convert them with `anchor idl convert`.
+      properties:
+        address:
+          $ref: "#/components/schemas/SolanaProgramAddress"
+        metadata:
+          type: object
+          additionalProperties: true
+          properties:
+            name:
+              type: string
+            version:
+              type: string
+            spec:
+              type: string
+              example: "0.1.0"
+        instructions:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      required:
+        - address
+        - metadata
+        - instructions
+
+    SolanaAccountTemplate:
+      type: object
+      description: |
+        One account slot of a Solana Instruction, in the order the program expects. `source` says where the address comes from at execution time, selected by `source.kind`:
+        - `FeePayer`: the executing Wallet.
+        - `Static`: a fixed `address`.
+        - `Param`: the caller passes the address in `params` under `paramName` (a dotted path is allowed).
+        - `Pda`: a program derived address from `programId` (`{kind: Self}`, `Static` with `address`, `Param` with `paramName`, or `Account` with `accountName`) and up to 15 `seeds`. Each seed is `{kind: Const, bytes, encoding}` with `encoding` one of utf8, hex, base58 or base64, `{kind: Param, paramName, type}` with a Borsh primitive type, or `{kind: Account, accountName}`.
+        - `Ata`: the associated token account of `owner` and `mint` under `tokenProgram` (Token or Token2022). `owner` and `mint` are references: `{kind: FeePayer}`, `{kind: Account, accountName}`, `{kind: Param, paramName}`, `{kind: Static, address}` or `{kind: Ephemeral, name}`.
+        - `Ephemeral`: a fresh keypair generated for each execution, named `name`, such as a new account the instruction initializes. Its address is reported in the receipt's `ephemeralAddresses`.
+
+        Only `FeePayer` and `Ephemeral` slots can be signers, and only `Param` slots can be optional. An optional slot whose parameter is omitted is filled with the program's own address, following the Anchor convention.
+      properties:
+        name:
+          type: string
+          pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
+          maxLength: 64
+          description: The slot's name, unique within the instruction.
+        isSigner:
+          type: boolean
+        isWritable:
+          type: boolean
+        isOptional:
+          type: boolean
+          default: false
+        source:
+          type: object
+          additionalProperties: true
+          properties:
+            kind:
+              type: string
+              enum:
+                - FeePayer
+                - Static
+                - Param
+                - Pda
+                - Ata
+                - Ephemeral
+          required:
+            - kind
+        description:
+          type: string
+          maxLength: 512
+      required:
+        - name
+        - isSigner
+        - isWritable
+        - source
+      example:
+        name: recipient
+        isSigner: false
+        isWritable: true
+        source:
+          kind: Param
+          paramName: recipient
+
+    SolanaInstructionArgLayout:
+      type: object
+      description: |
+        How a Solana Instruction's arguments are encoded into instruction data. `encoding` is `Anchor` (a discriminator, usually 8 bytes, followed by Borsh arguments; `discriminator` is required), `RawBorsh` (an optional `discriminator` prefix followed by Borsh arguments) or `SplToken` (used by 1Shot's built-in token operations).
+        Each entry of `args` has a `name` and an Anchor IDL `type`: a primitive such as `u64`, `bool`, `string` or `pubkey`, or `{option}`, `{vec}`, `{array: [type, length]}` or `{defined: {name}}`. Every `defined` type must be included in `types`, using the Anchor IDL type definition format.
+        Callers pass arguments in `params` by name. Integers of 64 bits or more are passed as decimal strings and public keys as base58 strings.
+      properties:
+        encoding:
+          type: string
+          enum:
+            - Anchor
+            - SplToken
+            - RawBorsh
+        discriminator:
+          type: array
+          nullable: true
+          maxItems: 32
+          items:
+            type: integer
+            minimum: 0
+            maximum: 255
+        args:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              type:
+                description: An Anchor IDL type, either a primitive type name or an object.
+              description:
+                type: string
+            required:
+              - name
+              - type
+        types:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+      required:
+        - encoding
+        - discriminator
+        - args
+      example:
+        encoding: RawBorsh
+        discriminator: [2, 0, 0, 0]
+        args:
+          - name: lamports
+            type: u64
+        types: []
+
+    SolanaProgram:
+      description: An on-chain Solana program registered with 1Shot. Its Solana Instructions are the callable definitions.
+      allOf:
+        - type: object
+          properties:
+            id:
+              $ref: "#/components/schemas/SolanaProgramId"
+            businessId:
+              $ref: "#/components/schemas/BusinessId"
+            chainId:
+              $ref: "#/components/schemas/EChain"
+            programAddress:
+              $ref: "#/components/schemas/SolanaProgramAddress"
+            name:
+              type: string
+            description:
+              type: string
+            hasIdl:
+              type: boolean
+              description: Whether an Anchor IDL is stored for the program.
+            idl:
+              allOf:
+                - $ref: "#/components/schemas/AnchorIdl"
+              description: The stored IDL. Only included by `GET /solana/programs/{programId}`, because IDLs can be hundreds of kilobytes.
+          required:
+            - id
+            - businessId
+            - chainId
+            - programAddress
+            - name
+            - description
+            - hasIdl
+        - $ref: "#/components/schemas/EntityBookKeeping"
+
+    SolanaInstruction:
+      description: A callable instruction of a Solana Program, with its account slots, argument layout and default Wallet. This is the Solana equivalent of a Contract Method.
+      allOf:
+        - type: object
+          properties:
+            id:
+              $ref: "#/components/schemas/SolanaInstructionId"
+            programId:
+              $ref: "#/components/schemas/SolanaProgramId"
+            businessId:
+              $ref: "#/components/schemas/BusinessId"
+            chainId:
+              $ref: "#/components/schemas/EChain"
+            walletId:
+              allOf:
+                - $ref: "#/components/schemas/WalletId"
+              description: The default Wallet that pays for and signs executions.
+            name:
+              type: string
+            description:
+              type: string
+            instructionName:
+              type: string
+              description: The instruction's name in the program, such as `transfer`.
+            accounts:
+              type: array
+              items:
+                $ref: "#/components/schemas/SolanaAccountTemplate"
+            argLayout:
+              $ref: "#/components/schemas/SolanaInstructionArgLayout"
+            computeBudget:
+              allOf:
+                - $ref: "#/components/schemas/SolanaComputeBudget"
+                - type: object
+                  nullable: true
+            callbackUrl:
+              type: string
+              nullable: true
+              description: The current destination for webhooks sent when executions of this instruction finish. Null if no webhook is assigned.
+              example: "https://example.com/webhook"
+            publicKey:
+              type: string
+              format: base64
+              nullable: true
+              description: The public key for verifying this instruction's webhook signatures. Null if no webhook is assigned.
+          required:
+            - id
+            - programId
+            - businessId
+            - chainId
+            - walletId
+            - name
+            - description
+            - instructionName
+            - accounts
+            - argLayout
+            - computeBudget
+            - callbackUrl
+            - publicKey
+        - $ref: "#/components/schemas/EntityBookKeeping"
+
+    SolanaMint:
+      description: An SPL Token or Token-2022 mint registered with 1Shot, operated on through its default Wallet.
+      allOf:
+        - type: object
+          properties:
+            id:
+              $ref: "#/components/schemas/SolanaMintId"
+            businessId:
+              $ref: "#/components/schemas/BusinessId"
+            chainId:
+              $ref: "#/components/schemas/EChain"
+            walletId:
+              allOf:
+                - $ref: "#/components/schemas/WalletId"
+              description: The default Wallet for operations on this mint.
+            mintAddress:
+              allOf:
+                - $ref: "#/components/schemas/SolanaTokenAddress"
+                - type: string
+                  nullable: true
+                  description: Null until the creation Transaction of a mint created through 1Shot is confirmed.
+            tokenProgram:
+              $ref: "#/components/schemas/ESolanaTokenProgram"
+            decimals:
+              type: integer
+              example: 6
+            name:
+              type: string
+            description:
+              type: string
+            callbackUrl:
+              type: string
+              nullable: true
+              description: The current destination for webhooks sent when operations on this mint finish. Null if no webhook is assigned.
+              example: "https://example.com/webhook"
+            publicKey:
+              type: string
+              format: base64
+              nullable: true
+              description: The public key for verifying this mint's webhook signatures. Null if no webhook is assigned.
+          required:
+            - id
+            - businessId
+            - chainId
+            - walletId
+            - mintAddress
+            - tokenProgram
+            - decimals
+            - name
+            - description
+            - callbackUrl
+            - publicKey
+        - $ref: "#/components/schemas/EntityBookKeeping"
+
+    SolanaProgramImportResult:
+      type: object
+      properties:
+        program:
+          $ref: "#/components/schemas/SolanaProgram"
+        instructions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SolanaInstruction"
+        warnings:
+          type: array
+          description: Importer warnings, each prefixed with the instruction it concerns.
+          items:
+            type: string
+      required:
+        - program
+        - instructions
+        - warnings
+
+    SolanaMintCreateResult:
+      type: object
+      properties:
+        mint:
+          $ref: "#/components/schemas/SolanaMint"
+        transaction:
+          $ref: "#/components/schemas/Transaction"
+      required:
+        - mint
+        - transaction
+
+    SolanaSimulationResult:
+      type: object
+      description: The outcome of simulating a transaction. `success` is true exactly when `err` is null.
+      properties:
+        success:
+          type: boolean
+        err:
+          description: Any JSON value. The chain's error (an object or a string) when the simulation failed, otherwise null.
+        logs:
+          type: array
+          items:
+            type: string
+        unitsConsumed:
+          type: integer
+          nullable: true
+        returnData:
+          type: object
+          nullable: true
+          properties:
+            programId:
+              $ref: "#/components/schemas/SolanaProgramAddress"
+            data:
+              type: string
+              format: byte
+              description: Base64-encoded return data.
+          required:
+            - programId
+            - data
+      required:
+        - success
+        - err
+        - logs
+        - unitsConsumed
+        - returnData
+
+    SolanaFeeEstimate:
+      type: object
+      description: The estimated cost of a Solana transaction. `totalLamports` is the sum of the other three amounts.
+      properties:
+        baseFeeLamports:
+          $ref: "#/components/schemas/Lamports"
+        priorityFeeLamports:
+          $ref: "#/components/schemas/Lamports"
+        rentLamports:
+          $ref: "#/components/schemas/Lamports"
+        totalLamports:
+          $ref: "#/components/schemas/Lamports"
+        computeUnitLimit:
+          type: integer
+        computeUnitPrice:
+          type: string
+          format: big-number-string
+          description: Micro-lamports per compute unit.
+      required:
+        - baseFeeLamports
+        - priorityFeeLamports
+        - rentLamports
+        - totalLamports
+        - computeUnitLimit
+        - computeUnitPrice
+
+    SolanaInstructionPlan:
+      type: object
+      description: |
+        A fully resolved, unsigned transaction plan. Each compiled account has a `kind`: `Static` with a fixed `address`, `Ephemeral` with the `name` of a keypair generated at signing time, or `Derived` with the `name` and `derivation` of an address computed at signing time (a PDA or an associated token account that depends on an ephemeral keypair).
+      properties:
+        feePayer:
+          $ref: "#/components/schemas/SolanaAccountAddress"
+        instructions:
+          type: array
+          items:
+            type: object
+            properties:
+              programId:
+                $ref: "#/components/schemas/SolanaProgramAddress"
+              accounts:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: true
+                  properties:
+                    kind:
+                      type: string
+                      enum:
+                        - Static
+                        - Ephemeral
+                        - Derived
+                    isSigner:
+                      type: boolean
+                    isWritable:
+                      type: boolean
+                  required:
+                    - kind
+                    - isSigner
+                    - isWritable
+              data:
+                type: string
+                format: byte
+                description: Base64-encoded instruction data.
+            required:
+              - programId
+              - accounts
+              - data
+        ephemeralSigners:
+          type: array
+          description: Names of the keypairs generated at signing time.
+          items:
+            type: string
+        computeBudget:
+          $ref: "#/components/schemas/SolanaComputeBudget"
+        memo:
+          type: string
+        target:
+          type: object
+          additionalProperties: true
+          description: What the plan executes. `Instruction` targets carry `programId` and `instructionId`, and `MintOperation` targets carry `mintId` and `operation`.
+          properties:
+            kind:
+              type: string
+              enum:
+                - Instruction
+                - MintOperation
+                - NativeTransfer
+          required:
+            - kind
+      required:
+        - feePayer
+        - instructions
+        - ephemeralSigners
+        - target
+
+    SolanaDecodedAccount:
+      type: object
+      properties:
+        address:
+          $ref: "#/components/schemas/SolanaAccountAddress"
+        owner:
+          $ref: "#/components/schemas/SolanaProgramAddress"
+        lamports:
+          $ref: "#/components/schemas/Lamports"
+        slot:
+          type: integer
+          description: The slot the account was read at.
+        accountType:
+          type: string
+          description: The IDL account type the data was decoded as.
+        data:
+          type: object
+          additionalProperties: true
+          description: The decoded fields. Integers of 64 bits or more are decimal strings and public keys are base58 strings.
+      required:
+        - address
+        - owner
+        - lamports
+        - slot
+        - accountType
+        - data
+
+    SolanaMintInfo:
+      type: object
+      properties:
+        address:
+          $ref: "#/components/schemas/SolanaTokenAddress"
+        decimals:
+          type: integer
+        supply:
+          type: string
+          format: big-number-string
+          description: The total supply in base units.
+        mintAuthority:
+          allOf:
+            - $ref: "#/components/schemas/SolanaAccountAddress"
+            - type: string
+              nullable: true
+        freezeAuthority:
+          allOf:
+            - $ref: "#/components/schemas/SolanaAccountAddress"
+            - type: string
+              nullable: true
+        tokenProgram:
+          $ref: "#/components/schemas/ESolanaTokenProgram"
+        isInitialized:
+          type: boolean
+      required:
+        - address
+        - decimals
+        - supply
+        - mintAuthority
+        - freezeAuthority
+        - tokenProgram
+        - isInitialized
+
+    SolanaTokenAccount:
+      type: object
+      properties:
+        address:
+          $ref: "#/components/schemas/SolanaAccountAddress"
+        owner:
+          $ref: "#/components/schemas/SolanaAccountAddress"
+        mint:
+          $ref: "#/components/schemas/SolanaTokenAddress"
+        amount:
+          type: string
+          format: big-number-string
+          description: The balance in base units.
+        decimals:
+          type: integer
+        tokenProgram:
+          $ref: "#/components/schemas/ESolanaTokenProgram"
+        isFrozen:
+          type: boolean
+      required:
+        - address
+        - owner
+        - mint
+        - amount
+        - decimals
+        - tokenProgram
+        - isFrozen
+
+    SolanaTokenBalance:
+      type: object
+      properties:
+        tokenAccount:
+          allOf:
+            - $ref: "#/components/schemas/SolanaTokenAccount"
+            - type: object
+              nullable: true
+              description: Null when the owner has no associated token account for this mint.
+      required:
+        - tokenAccount
+
+    SolanaTransactionReceipt:
+      type: object
+      description: The on-chain result of a Solana Transaction, set once it is confirmed.
+      properties:
+        signature:
+          $ref: "#/components/schemas/SolanaTransactionSignature"
+        slot:
+          type: integer
+        blockTime:
+          type: number
+          format: unix-timestamp
+          nullable: true
+        feeLamports:
+          $ref: "#/components/schemas/Lamports"
+        computeUnitsConsumed:
+          type: integer
+          nullable: true
+        confirmationStatus:
+          type: string
+          nullable: true
+          enum:
+            - processed
+            - confirmed
+            - finalized
+        err:
+          description: Any JSON value. The chain's error (an object or a string) when the transaction failed, otherwise null.
+        programLogs:
+          type: array
+          items:
+            type: string
+        ephemeralAddresses:
+          type: object
+          description: Addresses of keypairs generated for this transaction, by account slot name.
+          additionalProperties:
+            $ref: "#/components/schemas/SolanaAccountAddress"
+      required:
+        - signature
+        - slot
+        - blockTime
+        - feeLamports
+        - computeUnitsConsumed
+        - confirmationStatus
+        - err
+        - programLogs
+
+    AddSolanaProgramRequest:
+      type: object
+      properties:
+        chainId:
+          $ref: "#/components/schemas/EChain"
+        programAddress:
+          $ref: "#/components/schemas/SolanaProgramAddress"
+        name:
+          type: string
+        description:
+          type: string
+          default: ""
+      required:
+        - chainId
+        - programAddress
+        - name
+
+    ImportSolanaProgramRequest:
+      type: object
+      properties:
+        chainId:
+          $ref: "#/components/schemas/EChain"
+        walletId:
+          allOf:
+            - $ref: "#/components/schemas/WalletId"
+          description: The default Wallet of every imported instruction.
+        idl:
+          $ref: "#/components/schemas/AnchorIdl"
+        programAddress:
+          allOf:
+            - $ref: "#/components/schemas/SolanaProgramAddress"
+          description: Required when `idl` is omitted, to fetch the program's on-chain IDL. Must match the IDL's `address` otherwise.
+        name:
+          type: string
+          description: Defaults to the IDL's `metadata.name`.
+        description:
+          type: string
+      required:
+        - chainId
+        - walletId
+
+    UpdateSolanaProgramRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+
+    AddSolanaInstructionRequest:
+      type: object
+      properties:
+        walletId:
+          allOf:
+            - $ref: "#/components/schemas/WalletId"
+          description: The default Wallet that pays for and signs executions.
+        name:
+          type: string
+        description:
+          type: string
+          default: ""
+        instructionName:
+          type: string
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SolanaAccountTemplate"
+        argLayout:
+          $ref: "#/components/schemas/SolanaInstructionArgLayout"
+        computeBudget:
+          $ref: "#/components/schemas/SolanaComputeBudget"
+        callbackUrl:
+          type: string
+          format: URL
+          nullable: true
+          description: The desired URL for webhooks. This internally creates a Webhook Trigger.
+          example: "https://my-server.com/1shotwebhook"
+      required:
+        - walletId
+        - name
+        - instructionName
+        - accounts
+        - argLayout
+
+    UpdateSolanaInstructionRequest:
+      type: object
+      description: Omitted fields are left unchanged.
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        walletId:
+          $ref: "#/components/schemas/WalletId"
+        accounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SolanaAccountTemplate"
+        argLayout:
+          $ref: "#/components/schemas/SolanaInstructionArgLayout"
+        computeBudget:
+          allOf:
+            - $ref: "#/components/schemas/SolanaComputeBudget"
+            - type: object
+              nullable: true
+              description: Null clears the compute budget.
+        callbackUrl:
+          type: string
+          format: URL
+          nullable: true
+          description: Null removes the webhook.
+          example: "https://my-server.com/1shotwebhook"
+
+    SolanaInstructionCallRequest:
+      type: object
+      properties:
+        params:
+          type: object
+          additionalProperties: true
+          description: The instruction's arguments and `Param` account addresses, by name. Pass an empty object for an instruction without parameters. Integers of 64 bits or more are decimal strings and public keys are base58 strings.
+          example:
+            recipient: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
+            lamports: "1000000"
+        walletId:
+          allOf:
+            - $ref: "#/components/schemas/WalletId"
+          description: Overrides the instruction's default Wallet.
+        extraAccounts:
+          type: array
+          items:
+            $ref: "#/components/schemas/SolanaExtraAccount"
+        computeBudget:
+          allOf:
+            - $ref: "#/components/schemas/SolanaComputeBudget"
+            - type: object
+              nullable: true
+              description: Overrides the instruction's compute budget for this call.
+        memo:
+          type: string
+          maxLength: 256
+          description: Written on chain with the memo program and stored on the Transaction.
+      required:
+        - params
+
+    RegisterSolanaMintRequest:
+      type: object
+      properties:
+        chainId:
+          $ref: "#/components/schemas/EChain"
+        mintAddress:
+          $ref: "#/components/schemas/SolanaTokenAddress"
+        walletId:
+          allOf:
+            - $ref: "#/components/schemas/WalletId"
+          description: The default Wallet for operations on this mint.
+        name:
+          type: string
+        description:
+          type: string
+          default: ""
+        callbackUrl:
+          type: string
+          format: URL
+          nullable: true
+          example: "https://my-server.com/1shotwebhook"
+      required:
+        - chainId
+        - mintAddress
+        - walletId
+        - name
+
+    CreateSolanaMintRequest:
+      type: object
+      properties:
+        chainId:
+          $ref: "#/components/schemas/EChain"
+        walletId:
+          allOf:
+            - $ref: "#/components/schemas/WalletId"
+          description: Pays for the mint and becomes its mint authority and default Wallet.
+        name:
+          type: string
+        description:
+          type: string
+          default: ""
+        decimals:
+          type: integer
+          minimum: 0
+          maximum: 255
+          example: 6
+        tokenProgram:
+          $ref: "#/components/schemas/ESolanaTokenProgram"
+        freezeAuthority:
+          allOf:
+            - $ref: "#/components/schemas/SolanaAccountAddress"
+            - type: string
+              nullable: true
+              description: The account allowed to freeze token accounts. Null or omitted means the tokens can never be frozen.
+        callbackUrl:
+          type: string
+          format: URL
+          nullable: true
+          example: "https://my-server.com/1shotwebhook"
+        memo:
+          type: string
+          maxLength: 256
+      required:
+        - chainId
+        - walletId
+        - name
+        - decimals
+        - tokenProgram
+
+    UpdateSolanaMintRequest:
+      type: object
+      description: Omitted fields are left unchanged.
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        walletId:
+          $ref: "#/components/schemas/WalletId"
+        callbackUrl:
+          type: string
+          format: URL
+          nullable: true
+          description: Null removes the webhook.
+          example: "https://my-server.com/1shotwebhook"
+
+    SolanaMintOperationOptions:
+      type: object
+      properties:
+        walletId:
+          allOf:
+            - $ref: "#/components/schemas/WalletId"
+          description: Overrides the mint's default Wallet.
+        computeBudget:
+          allOf:
+            - $ref: "#/components/schemas/SolanaComputeBudget"
+            - type: object
+              nullable: true
+        memo:
+          type: string
+          maxLength: 256
+
+    SolanaMintTransferRequest:
+      allOf:
+        - $ref: "#/components/schemas/SolanaMintOperationOptions"
+        - type: object
+          properties:
+            params:
+              type: object
+              properties:
+                destinationOwner:
+                  $ref: "#/components/schemas/SolanaAccountAddress"
+                amount:
+                  type: string
+                  format: big-number-string
+                  description: The amount in base units.
+                  example: "1000000"
+                createDestinationAta:
+                  type: boolean
+                  default: true
+                  description: Create the destination's associated token account first when it does not exist.
+              required:
+                - destinationOwner
+                - amount
+          required:
+            - params
+
+    SolanaMintBurnRequest:
+      allOf:
+        - $ref: "#/components/schemas/SolanaMintOperationOptions"
+        - type: object
+          properties:
+            params:
+              type: object
+              properties:
+                amount:
+                  type: string
+                  format: big-number-string
+                  description: The amount in base units.
+                  example: "1000000"
+              required:
+                - amount
+          required:
+            - params
+
+    SolanaMintCreateAtaRequest:
+      allOf:
+        - $ref: "#/components/schemas/SolanaMintOperationOptions"
+        - type: object
+          properties:
+            params:
+              type: object
+              properties:
+                owner:
+                  $ref: "#/components/schemas/SolanaAccountAddress"
+              required:
+                - owner
+          required:
+            - params
+
+    SolanaMintFreezeThawRequest:
+      allOf:
+        - $ref: "#/components/schemas/SolanaMintOperationOptions"
+        - type: object
+          properties:
+            params:
+              type: object
+              properties:
+                tokenAccountOwner:
+                  $ref: "#/components/schemas/SolanaAccountAddress"
+              required:
+                - tokenAccountOwner
+          required:
+            - params

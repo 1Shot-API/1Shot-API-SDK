@@ -9,11 +9,15 @@
  */
 package swagger
 
-// EChain : The ChainId of a supported chain on 1Shot API
+// EChain : The ChainId of a supported chain on 1Shot API. Solana chains, which have no EVM chain id, use
+// negative values: ChainNeg1 is Solana mainnet (-1) and ChainNeg2 is Solana devnet (-2).
+// Kept in sync with the EChain enum in m2mGatewaySpec.yaml by hand.
 type EChain int64
 
 // List of EChain
 const (
+	ChainNeg1        EChain = -1
+	ChainNeg2        EChain = -2
 	Chain1           EChain = 1
 	Chain11155111    EChain = 11155111
 	Chain42          EChain = 42
@@ -21,9 +25,7 @@ const (
 	Chain43114       EChain = 43114
 	Chain43113       EChain = 43113
 	Chain80002       EChain = 80002
-	Chain100         EChain = 100
 	Chain56          EChain = 56
-	Chain1284        EChain = 1284
 	Chain42161       EChain = 42161
 	Chain10          EChain = 10
 	Chain592         EChain = 592
@@ -38,4 +40,10 @@ const (
 	Chain130         EChain = 130
 	Chain480         EChain = 480
 	Chain81457       EChain = 81457
+	Chain5042002     EChain = 5042002
+	Chain5042        EChain = 5042
+	Chain4663        EChain = 4663
+	Chain1952        EChain = 1952
+	Chain196         EChain = 196
+	Chain59144       EChain = 59144
 )
