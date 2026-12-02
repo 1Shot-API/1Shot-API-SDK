@@ -844,9 +844,23 @@ app.post("/webhook", async (req, res) => {
 
 The client can throw:
 
-- **RequestError** – HTTP request failures
+- **OneShotApiError** – a non-2xx response from the API. `status` is the HTTP status, `message` is the API's error message, and `type` and `data` come from its error body (`{ type, message, data }`). `isClientError` is true for a 4xx, where sending the same request again will fail again (for example a Solana batch whose blockhash has expired); a 5xx may succeed on retry.
 - **ZodError** – Invalid parameters (from schema validation)
 - **InvalidSignatureError** – Invalid webhook signatures (from `validateWebhook`)
+
+```typescript
+import { OneShotApiError } from "@1shotapi/client-sdk";
+
+try {
+  await client.solanaBatches.execute({ walletId, transaction });
+} catch (error) {
+  if (error instanceof OneShotApiError && error.isClientError) {
+    console.error(`Refused (${error.status} ${error.type}): ${error.message}`);
+  } else {
+    throw error;
+  }
+}
+```
 
 ---
 

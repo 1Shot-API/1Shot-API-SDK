@@ -9,6 +9,7 @@ import { Structs } from "./categories/structs.js";
 import { Transactions } from "./categories/transactions.js";
 import { Wallets } from "./categories/wallets.js";
 import { Webhooks } from "./categories/webhooks.js";
+import { OneShotApiError } from "./errors.js";
 import { IOneShotClient } from "./types/client.js";
 import { ClientConfig, TokenResponse } from "./types.js";
 
@@ -70,7 +71,7 @@ export class OneShotClient implements IOneShotClient {
     });
 
     if (!response.ok) {
-      throw new Error(`Failed to get access token: ${response.statusText}`);
+      throw await OneShotApiError.fromResponse(response, "Failed to get access token");
     }
 
     const data: TokenResponse = await response.json();
@@ -91,7 +92,7 @@ export class OneShotClient implements IOneShotClient {
     });
 
     if (!response.ok) {
-      throw new Error(`API request failed: ${response.statusText}`);
+      throw await OneShotApiError.fromResponse(response, "API request failed");
     }
 
     return response.json();

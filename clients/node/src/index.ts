@@ -1,5 +1,6 @@
 // Client exports
 export * from "./client.js";
+export * from "./errors.js";
 
 // Type exports
 export * from "./types/abi.js";
